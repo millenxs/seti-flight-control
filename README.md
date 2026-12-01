@@ -25,10 +25,22 @@ O código está organizado em **Clean Architecture**, garantindo que a regra de 
 ```text
 src/main/java/com/seti/flightcontrol/
 ├── domain/          # Entidades puras, Value Objects, Máquina de Estados e Interfaces (Portas)
+│   ├── exception/   # DomainValidationException, InvalidProbeStateTransitionException
+│   └── model/       # Probe (Aggregate Root), ProbeCommand, TelemetryPacket, SpatialCoordinates, SensorReading
 ├── application/     # Casos de Uso (Envio de Comandos, Reconciliação de Telemetria, Idempotência)
 ├── infrastructure/  # Adaptadores: PostgreSQL (JPA/Flyway), Redis, RabbitMQ e Configurações Spring
 └── presentation/    # Controladores REST, Canais WebSocket em Tempo Real e Painel Flight Control
 ```
+
+### Regras de Negócio da Camada `domain`
+- **`Probe` (Aggregate Root):** encapsula o estado operacional da sonda, a fila de comandos (`commandQueue`), o histórico auditável (`communicationHistory`) e a janela deslizante de pacotes processados (`MAX_TRACKED_PACKET_IDS = 1000`).
+- **Reconciliação de Telemetria (`applyTelemetry`):**
+  - `APPLIED_IN_ORDER`: pacote com `sequenceNumber > lastTelemetrySequence` atualiza coordenadas, sensores, bateria e estado ao vivo.
+  - `RECORDED_OUT_OF_ORDER_STALE`: pacote atrasado (`sequenceNumber <= lastTelemetrySequence`) é preservado no histórico com `outOfOrder = true` sem regredir o estado atual da sonda.
+  - `IGNORED_DUPLICATE`: pacote com `packetId` já processado é descartado sem efeitos colaterais e registrado no histórico com `duplicate = true`.
+- **Proteção Energética Automática:**
+  - Bateria `<= 20%` transiciona automaticamente a sonda para `LOW_POWER`.
+  - Bateria `<= 5%` aciona imediatamente o `SAFE_MODE`, bloqueando comandos de alto consumo até que `RECHARGE_SOLAR_ARRAYS` seja executado.
 
 ---
 
